@@ -79,6 +79,15 @@ class PreferencesManager(context: Context) {
         prefs.edit().putBoolean(KEY_API_KEYS_EXPANDED, expanded).apply()
     }
 
+    // ---- Clean Export Credits (AdMob Rewarded Watermark Removal) ----
+
+    fun getCleanExportCredits(): Int =
+        prefs.getInt(KEY_CLEAN_EXPORT_CREDITS, 0).coerceAtLeast(0)
+
+    fun setCleanExportCredits(credits: Int) {
+        prefs.edit().putInt(KEY_CLEAN_EXPORT_CREDITS, credits.coerceAtLeast(0)).apply()
+    }
+
     // ---- QR Script & Instruction Sharing Preference ----
 
     fun isQrGenerationEnabled(): Boolean =
@@ -246,6 +255,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_EXPORT_FPS = "avd_export_fps_v1"
         private const val KEY_MAX_CANVAS_EDGE = "avd_max_canvas_edge_v1"
         private const val KEY_API_KEYS_EXPANDED = "avd_api_keys_expanded_v1"
+        private const val KEY_CLEAN_EXPORT_CREDITS = "avd_clean_export_credits_v1"
         private const val KEY_QR_GENERATION_ENABLED = "avd_qr_generation_enabled_v1"
         private const val KEY_CUSTOM_PRICING = "avd_custom_pricing_v1"
         private const val KEY_ESTIMATE_FREE_TIER_COST = "avd_estimate_free_tier_cost_v1"
