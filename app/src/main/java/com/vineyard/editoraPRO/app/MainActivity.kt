@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.gms.ads.MobileAds
@@ -23,6 +24,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private val studioViewModel: StudioViewModel by viewModels()
+    private val isAdsInitialized = mutableStateOf(false)
 
     private val requestNotificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -43,12 +45,18 @@ class MainActivity : ComponentActivity() {
 
         checkAndRequestNotificationPermission()
         handleExportNotificationIntent(intent)
-        initMobileAds()
 
         setContent {
             EditoraTheme {
-                AppNavigation(viewModel = studioViewModel)
+                AppNavigation(
+                    viewModel = studioViewModel,
+                    adsInitialized = isAdsInitialized.value
+                )
             }
+        }
+
+        window.decorView.post {
+            initMobileAds()
         }
     }
 
@@ -62,10 +70,15 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 MobileAds.initialize(this@MainActivity) {
-                    studioViewModel.preloadRewardedAd()
+                    lifecycleScope.launch(Dispatchers.Main) {
+                        isAdsInitialized.value = true
+                        studioViewModel.preloadRewardedAd()
+                    }
                 }
             } catch (t: Throwable) {
-                studioViewModel.appendLog("AdMob init notice: ${t.message}")
+                lifecycleScope.launch(Dispatchers.Main) {
+                    studioViewModel.appendLog("AdMob init notice: ${t.message}")
+                }
             }
         }
     }
