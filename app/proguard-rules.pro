@@ -113,6 +113,24 @@
 -keep class com.vineyard.editoraPRO.app.domain.export.WatermarkOverlayHelper { *; }
 
 # ==========================================
+# WorkManager, Room & App Startup (AdMob Transitive Fix for R8 Full Mode)
+# ==========================================
+
+-keep class androidx.room.RoomDatabase { *; }
+-keep class * extends androidx.room.RoomDatabase { <init>(); *; }
+-keep class androidx.work.impl.WorkDatabase { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl { <init>(); *; }
+-keep class androidx.work.** { *; }
+-keep class * extends androidx.work.InputMerger { <init>(); }
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class androidx.startup.** { *; }
+-keep class * implements androidx.startup.Initializer { <init>(); }
+-dontwarn androidx.work.**
+-dontwarn androidx.room.**
+
+# ==========================================
 # Security / JNI Guard
 # ==========================================
 
