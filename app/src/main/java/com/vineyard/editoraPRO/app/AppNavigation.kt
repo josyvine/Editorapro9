@@ -1,5 +1,6 @@
 package com.vineyard.editoraPRO.app
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -35,7 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vineyard.editoraPRO.app.data.model.MainTab
+import com.vineyard.editoraPRO.app.data.model.OutputMode
 import com.vineyard.editoraPRO.app.ui.StudioViewModel
+import com.vineyard.editoraPRO.app.ui.components.AdMobBanner
 import com.vineyard.editoraPRO.app.ui.components.BottomNavBar
 import com.vineyard.editoraPRO.app.ui.components.SideNavRail
 import com.vineyard.editoraPRO.app.ui.components.TopBar
@@ -93,11 +97,20 @@ fun AppNavigation(
                 )
             },
             bottomBar = {
-                if (!useRail) {
-                    BottomNavBar(
-                        activeTab = state.activeTab,
-                        onSelectTab = viewModel::setActiveTab
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    AdMobBanner(
+                        modifier = if (useRail) {
+                            Modifier.navigationBarsPadding()
+                        } else {
+                            Modifier
+                        }
                     )
+                    if (!useRail) {
+                        BottomNavBar(
+                            activeTab = state.activeTab,
+                            onSelectTab = viewModel::setActiveTab
+                        )
+                    }
                 }
             }
         ) { innerPadding ->
@@ -198,6 +211,10 @@ fun AppNavigation(
                                 onSelectOutputMode = viewModel::setOutputMode,
                                 onExportImage = viewModel::exportImage,
                                 onSaveImageToGallery = viewModel::saveExportedImageToGallery,
+                                onExportVideoWithWatermark = viewModel::startVideoExport,
+                                onExportImageWithWatermark = viewModel::startImageExport,
+                                onWatchAdForCleanExports = viewModel::watchAdForCleanExports,
+                                onPreloadRewardedAd = viewModel::preloadRewardedAd,
                                 onToggleQrGenerationEnabled = viewModel::toggleQrGenerationEnabled,
                                 onOpenQrGallery = { viewModel.setQrGalleryOpen(true) },
                                 onCloseQrGallery = { viewModel.setQrGalleryOpen(false) },
