@@ -12,9 +12,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.google.android.gms.ads.MobileAds
 import com.vineyard.editoraPRO.app.data.model.MainTab
 import com.vineyard.editoraPRO.app.ui.StudioViewModel
 import com.vineyard.editoraPRO.app.ui.theme.EditoraTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -39,6 +43,7 @@ class MainActivity : ComponentActivity() {
 
         checkAndRequestNotificationPermission()
         handleExportNotificationIntent(intent)
+        initMobileAds()
 
         setContent {
             EditoraTheme {
@@ -51,6 +56,18 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleExportNotificationIntent(intent)
+    }
+
+    private fun initMobileAds() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                MobileAds.initialize(this@MainActivity) {
+                    studioViewModel.preloadRewardedAd()
+                }
+            } catch (t: Throwable) {
+                studioViewModel.appendLog("AdMob init notice: ${t.message}")
+            }
+        }
     }
 
     private fun checkAndRequestNotificationPermission() {
