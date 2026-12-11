@@ -36,8 +36,7 @@ fun AdMobBanner(
             modifier = modifier
                 .fillMaxWidth()
                 .wrapContentHeight()
-                .background(Color.Transparent),
-            contentAlignment = Alignment.Center
+                .background(Color.Transparent)
         )
         return
     }
