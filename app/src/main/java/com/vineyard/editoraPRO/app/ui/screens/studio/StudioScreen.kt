@@ -1,5 +1,6 @@
 package com.vineyard.editoraPRO.app.ui.screens.studio
 
+import android.app.Activity
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -98,6 +99,10 @@ fun StudioScreen(
     onSelectOutputMode: (OutputMode) -> Unit = {},
     onExportImage: () -> Unit = {},
     onSaveImageToGallery: () -> Unit = {},
+    onExportVideoWithWatermark: (Boolean) -> Unit = {},
+    onExportImageWithWatermark: (Boolean) -> Unit = {},
+    onWatchAdForCleanExports: (Activity, OutputMode?) -> Unit = { _, _ -> },
+    onPreloadRewardedAd: () -> Unit = {},
     onToggleQrGenerationEnabled: () -> Unit = {},
     onOpenQrGallery: () -> Unit = {},
     onCloseQrGallery: () -> Unit = {},
@@ -193,7 +198,11 @@ fun StudioScreen(
                 onUndoMaskPin = onUndoMaskPin,
                 onClearMaskPins = onClearMaskPins,
                 onExportImage = onExportImage,
-                onSaveImageToGallery = onSaveImageToGallery
+                onSaveImageToGallery = onSaveImageToGallery,
+                onExportVideoWithWatermark = onExportVideoWithWatermark,
+                onExportImageWithWatermark = onExportImageWithWatermark,
+                onWatchAdForCleanExports = onWatchAdForCleanExports,
+                onPreloadRewardedAd = onPreloadRewardedAd
             )
         }
     }
