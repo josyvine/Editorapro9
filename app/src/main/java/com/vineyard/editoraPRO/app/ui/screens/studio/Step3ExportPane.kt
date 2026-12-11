@@ -1,5 +1,8 @@
 package com.vineyard.editoraPRO.app.ui.screens.studio
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -11,20 +14,30 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +46,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vineyard.editoraPRO.app.data.model.AppState
@@ -53,7 +67,10 @@ import com.vineyard.editoraPRO.app.ui.components.VideoScrubber
 import com.vineyard.editoraPRO.app.ui.theme.EditoraAccent
 import com.vineyard.editoraPRO.app.ui.theme.EditoraAccentCyan
 import com.vineyard.editoraPRO.app.ui.theme.EditoraBorder
+import com.vineyard.editoraPRO.app.ui.theme.EditoraSuccessGreen
+import com.vineyard.editoraPRO.app.ui.theme.EditoraSurface
 import com.vineyard.editoraPRO.app.ui.theme.EditoraTextMuted
+import com.vineyard.editoraPRO.app.ui.theme.EditoraTextPrimary
 
 @Composable
 fun Step3ExportPane(
@@ -80,12 +97,24 @@ fun Step3ExportPane(
     onUndoMaskPin: () -> Unit = {},
     onClearMaskPins: () -> Unit = {},
     onExportImage: () -> Unit = {},
-    onSaveImageToGallery: () -> Unit = {}
+    onSaveImageToGallery: () -> Unit = {},
+    onExportVideoWithWatermark: (Boolean) -> Unit = {},
+    onExportImageWithWatermark: (Boolean) -> Unit = {},
+    onWatchAdForCleanExports: (Activity, OutputMode?) -> Unit = { _, _ -> },
+    onPreloadRewardedAd: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val isQaRunning = state.stage3Monitor.status == ProcessStatus.RUNNING
     val isHeavyJobBusy = state.isExporting || state.isBuildingPreviewProxy
     val isImageMode = state.outputMode == OutputMode.IMAGE
+    var showWatermarkChoiceDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.isRenderReady, state.cleanExportCredits) {
+        if (state.isRenderReady && state.cleanExportCredits == 0 && !state.isRewardedAdReady && !state.isRewardedAdLoading) {
+            onPreloadRewardedAd()
+        }
+    }
 
     val ratio = (state.canvasWidth.toFloat() / state.canvasHeight.coerceAtLeast(1).toFloat())
         .coerceIn(0.45f, 2.2f)
@@ -313,6 +342,37 @@ fun Step3ExportPane(
                 }
             }
 
+            // Clean Export Credits / Watermark Status Strip
+            AnimatedVisibility(visible = state.isRenderReady && !state.isMaskEditActive && state.cleanExportCredits > 0) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = EditoraSuccessGreen.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, EditoraSuccessGreen.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckCircle,
+                            contentDescription = null,
+                            tint = EditoraSuccessGreen,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Clean Export Unlocked: ${state.cleanExportCredits} watermark-free export${if (state.cleanExportCredits == 1) "" else "s"} remaining",
+                            color = EditoraSuccessGreen,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -320,8 +380,19 @@ fun Step3ExportPane(
                 if (isImageMode) {
                     // Image Mode Action Button
                     EditoraButton(
-                        text = if (state.isExporting) "Exporting..." else "Export ${state.targetImageFormat.label}",
-                        onClick = onExportImage,
+                        text = when {
+                            state.isExporting -> "Exporting..."
+                            state.cleanExportCredits > 0 -> "Clean Export ${state.targetImageFormat.label} (${state.cleanExportCredits} left)"
+                            else -> "Export ${state.targetImageFormat.label}"
+                        },
+                        onClick = {
+                            if (state.cleanExportCredits > 0) {
+                                onExportImage()
+                            } else {
+                                onPreloadRewardedAd()
+                                showWatermarkChoiceDialog = true
+                            }
+                        },
                         tone = EditoraButtonTone.SUCCESS,
                         enabled = state.isRenderReady && !state.isMaskEditActive && !isHeavyJobBusy,
                         testTag = "export_image_button",
@@ -346,8 +417,19 @@ fun Step3ExportPane(
                         modifier = Modifier.weight(1f)
                     )
                     EditoraButton(
-                        text = if (state.isExporting) "Exporting..." else "Export Video",
-                        onClick = onExportVideo,
+                        text = when {
+                            state.isExporting -> "Exporting..."
+                            state.cleanExportCredits > 0 -> "Clean Export (${state.cleanExportCredits} left)"
+                            else -> "Export Video"
+                        },
+                        onClick = {
+                            if (state.cleanExportCredits > 0) {
+                                onExportVideo()
+                            } else {
+                                onPreloadRewardedAd()
+                                showWatermarkChoiceDialog = true
+                            }
+                        },
                         tone = EditoraButtonTone.SUCCESS,
                         enabled = state.isRenderReady && !state.isMaskEditActive && !isHeavyJobBusy,
                         testTag = "export_video_button",
@@ -601,6 +683,28 @@ fun Step3ExportPane(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                        if (state.isLastExportWatermarked && state.cleanExportCredits == 0 && !state.isExporting) {
+                            EditoraButton(
+                                text = if (state.isRewardedAdLoading) {
+                                    "Loading Ad..."
+                                } else {
+                                    "Remove Watermark (Watch Ad → 3 Clean Exports)"
+                                },
+                                onClick = {
+                                    activity?.let { onWatchAdForCleanExports(it, OutputMode.IMAGE) }
+                                },
+                                tone = EditoraButtonTone.PRIMARY,
+                                enabled = !state.isRewardedAdLoading,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PlayCircle,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }
@@ -657,6 +761,28 @@ fun Step3ExportPane(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                        if (state.isLastExportWatermarked && state.cleanExportCredits == 0 && !state.isExporting) {
+                            EditoraButton(
+                                text = if (state.isRewardedAdLoading) {
+                                    "Loading Ad..."
+                                } else {
+                                    "Remove Watermark (Watch Ad → 3 Clean Exports)"
+                                },
+                                onClick = {
+                                    activity?.let { onWatchAdForCleanExports(it, OutputMode.VIDEO) }
+                                },
+                                tone = EditoraButtonTone.PRIMARY,
+                                enabled = !state.isRewardedAdLoading,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PlayCircle,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }
@@ -670,4 +796,101 @@ fun Step3ExportPane(
             modifier = Modifier.fillMaxWidth()
         )
     }
+
+    // ---- Export Watermark Choice Dialog (Opt-In Rewarded Ad vs Free With Watermark) ----
+    if (showWatermarkChoiceDialog) {
+        AlertDialog(
+            onDismissRequest = { showWatermarkChoiceDialog = false },
+            containerColor = EditoraSurface,
+            titleContentColor = EditoraTextPrimary,
+            textContentColor = EditoraTextMuted,
+            title = {
+                Text(
+                    text = if (isImageMode) "Export Image Options" else "Export Video Options",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = EditoraTextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Choose how you want to export your creation:",
+                        fontSize = 13.sp,
+                        color = EditoraTextMuted
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = EditoraAccentCyan.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, EditoraAccentCyan.copy(alpha = 0.35f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Watch 1 Short Ad → 3 Clean Exports",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = EditoraAccentCyan
+                            )
+                            Text(
+                                text = "Removes the corner watermark for this export plus your next 2 exports.",
+                                fontSize = 11.5.sp,
+                                color = EditoraTextMuted
+                            )
+                        }
+                    }
+                    EditoraButton(
+                        text = when {
+                            state.isRewardedAdLoading -> "Loading Ad..."
+                            state.isRewardedAdReady -> "Watch Ad (No Watermark + 3 Credits)"
+                            else -> "Retry Ad (No Watermark + 3 Credits)"
+                        },
+                        onClick = {
+                            showWatermarkChoiceDialog = false
+                            activity?.let { onWatchAdForCleanExports(it, state.outputMode) }
+                        },
+                        tone = EditoraButtonTone.PRIMARY,
+                        enabled = !state.isRewardedAdLoading,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.PlayCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    EditoraButton(
+                        text = "Export with Watermark (Free)",
+                        onClick = {
+                            showWatermarkChoiceDialog = false
+                            if (isImageMode) {
+                                onExportImageWithWatermark(true)
+                            } else {
+                                onExportVideoWithWatermark(true)
+                            }
+                        },
+                        tone = EditoraButtonTone.SECONDARY,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                EditoraButton(
+                    text = "Cancel",
+                    onClick = { showWatermarkChoiceDialog = false },
+                    tone = EditoraButtonTone.SECONDARY
+                )
+            }
+        )
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
