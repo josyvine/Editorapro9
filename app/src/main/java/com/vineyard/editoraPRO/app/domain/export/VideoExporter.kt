@@ -3,6 +3,10 @@ package com.vineyard.editoraPRO.app.domain.export
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -55,7 +59,8 @@ class VideoExporter(private val context: Context) {
         onProgress: (progress: Float, statusText: String) -> Unit,
         outputDir: File? = null,
         preferSurfaceInput: Boolean = true,
-        onFrameProgress: ((frameIndex: Int, totalFrames: Int, etaSec: Long) -> Unit)? = null
+        onFrameProgress: ((frameIndex: Int, totalFrames: Int, etaSec: Long) -> Unit)? = null,
+        includeWatermark: Boolean = false
     ): ExportResult = withContext(Dispatchers.Default) {
         val outW = (width and 1.inv()).coerceAtLeast(16)
         val outH = (height and 1.inv()).coerceAtLeast(16)
@@ -74,6 +79,16 @@ class VideoExporter(private val context: Context) {
         var inputSurface: Surface? = null
         var surfaceBridge: GlSurfaceEncoderBridge? = null
         var muxer: MediaMuxer? = null
+
+        var watermarkBuffer: Bitmap? = null
+        var watermarkCanvas: Canvas? = null
+        val watermarkCopyPaint = if (includeWatermark) {
+            Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
+            }
+        } else {
+            null
+        }
 
         try {
             if (preferSurfaceInput) {
@@ -311,20 +326,36 @@ class VideoExporter(private val context: Context) {
                 val rawBmp = renderFrameAt(t)
                 coroutineContext.ensureActive()
 
+                val frameToEncode = if (includeWatermark) {
+                    val buf = watermarkBuffer?.takeIf {
+                        !it.isRecycled && it.width == rawBmp.width && it.height == rawBmp.height
+                    } ?: Bitmap.createBitmap(rawBmp.width, rawBmp.height, Bitmap.Config.ARGB_8888).also { created ->
+                        watermarkBuffer?.let { if (!it.isRecycled) it.recycle() }
+                        watermarkBuffer = created
+                        watermarkCanvas = Canvas(created)
+                    }
+                    val canvas = watermarkCanvas!!
+                    canvas.drawBitmap(rawBmp, 0f, 0f, watermarkCopyPaint)
+                    WatermarkOverlayHelper.drawWatermark(canvas, buf.width, buf.height, context)
+                    buf
+                } else {
+                    rawBmp
+                }
+
                 val ptsUs = (f.toLong() * 1_000_000L) / safeFps.toLong()
 
                 if (surfaceBridge != null) {
-                    surfaceBridge.encodeFrame(rawBmp, ptsUs)
+                    surfaceBridge.encodeFrame(frameToEncode, ptsUs)
                     drainVideo(endOfStream = false)
                 } else {
                     val pixels = argbPixels!!
-                    val frameBmp = if (rawBmp.width != outW || rawBmp.height != outH) {
-                        Bitmap.createScaledBitmap(rawBmp, outW, outH, true)
+                    val frameBmp = if (frameToEncode.width != outW || frameToEncode.height != outH) {
+                        Bitmap.createScaledBitmap(frameToEncode, outW, outH, true)
                     } else {
-                        rawBmp
+                        frameToEncode
                     }
                     frameBmp.getPixels(pixels, 0, outW, 0, 0, outW, outH)
-                    if (frameBmp !== rawBmp) frameBmp.recycle()
+                    if (frameBmp !== frameToEncode) frameBmp.recycle()
 
                     var submitted = false
                     while (!submitted) {
@@ -393,6 +424,11 @@ class VideoExporter(private val context: Context) {
             runCatching { if (outFile.exists()) outFile.delete() }
             throw t
         } finally {
+            runCatching {
+                watermarkBuffer?.let { if (!it.isRecycled) it.recycle() }
+                watermarkBuffer = null
+                watermarkCanvas = null
+            }
             runCatching { surfaceBridge?.release() }
             runCatching { videoEncoder?.stop(); videoEncoder?.release() }
             runCatching { inputSurface?.release() }
