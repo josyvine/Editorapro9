@@ -102,6 +102,17 @@
 }
 
 # ==========================================
+# Google Mobile Ads (AdMob) & Rewarded Ads
+# ==========================================
+
+-keep class com.google.android.gms.ads.** { *; }
+-dontwarn com.google.android.gms.ads.**
+-keep class com.google.ads.mediation.** { *; }
+-dontwarn com.google.ads.mediation.**
+-keep class com.vineyard.editoraPRO.app.ads.** { *; }
+-keep class com.vineyard.editoraPRO.app.domain.export.WatermarkOverlayHelper { *; }
+
+# ==========================================
 # Security / JNI Guard
 # ==========================================
 
