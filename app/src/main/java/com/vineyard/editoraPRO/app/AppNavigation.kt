@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -56,7 +57,8 @@ import kotlinx.coroutines.delay
 @Composable
 fun AppNavigation(
     viewModel: StudioViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    adsInitialized: Boolean = false
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isBackInterceptorEnabled = state.activeTab != MainTab.STUDIO ||
@@ -97,8 +99,13 @@ fun AppNavigation(
                 )
             },
             bottomBar = {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .wrapContentHeight()
+                ) {
                     AdMobBanner(
+                        adsInitialized = adsInitialized,
                         modifier = if (useRail) {
                             Modifier.navigationBarsPadding()
                         } else {
