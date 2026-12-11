@@ -36,15 +36,30 @@ class ImageExporter(private val context: Context) {
     suspend fun exportImage(
         bitmap: Bitmap,
         format: ImageExportFormat,
-        quality: Int = 95
+        quality: Int = 95,
+        includeWatermark: Boolean = false
     ): ImageExportResult = withContext(Dispatchers.IO) {
         val fileName = "editora_render_${System.currentTimeMillis()}.${format.extension}"
         val outFile = File(imageCacheDir, fileName)
 
-        FileOutputStream(outFile).use { fos ->
-            val safeQuality = if (format == ImageExportFormat.PNG) 100 else quality.coerceIn(50, 100)
-            bitmap.compress(format.compressFormat, safeQuality, fos)
-            fos.flush()
+        val bitmapToCompress = if (includeWatermark) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, true).also { mutableCopy ->
+                WatermarkOverlayHelper.drawWatermarkOnBitmap(mutableCopy, context)
+            }
+        } else {
+            bitmap
+        }
+
+        try {
+            FileOutputStream(outFile).use { fos ->
+                val safeQuality = if (format == ImageExportFormat.PNG) 100 else quality.coerceIn(50, 100)
+                bitmapToCompress.compress(format.compressFormat, safeQuality, fos)
+                fos.flush()
+            }
+        } finally {
+            if (bitmapToCompress !== bitmap && !bitmapToCompress.isRecycled) {
+                bitmapToCompress.recycle()
+            }
         }
 
         val shareUri = FileProvider.getUriForFile(
