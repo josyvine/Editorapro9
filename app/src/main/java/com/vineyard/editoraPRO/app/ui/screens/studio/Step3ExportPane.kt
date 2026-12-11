@@ -695,6 +695,7 @@ fun Step3ExportPane(
                                 },
                                 tone = EditoraButtonTone.PRIMARY,
                                 enabled = !state.isRewardedAdLoading,
+                                testTag = "remove_image_watermark_ad_button",
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Outlined.PlayCircle,
@@ -773,6 +774,7 @@ fun Step3ExportPane(
                                 },
                                 tone = EditoraButtonTone.PRIMARY,
                                 enabled = !state.isRewardedAdLoading,
+                                testTag = "remove_video_watermark_ad_button",
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Outlined.PlayCircle,
@@ -853,6 +855,7 @@ fun Step3ExportPane(
                         },
                         tone = EditoraButtonTone.PRIMARY,
                         enabled = !state.isRewardedAdLoading,
+                        testTag = "dialog_watch_ad_clean_export_button",
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Outlined.PlayCircle,
@@ -873,6 +876,7 @@ fun Step3ExportPane(
                             }
                         },
                         tone = EditoraButtonTone.SECONDARY,
+                        testTag = "dialog_export_with_watermark_button",
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -882,7 +886,8 @@ fun Step3ExportPane(
                 EditoraButton(
                     text = "Cancel",
                     onClick = { showWatermarkChoiceDialog = false },
-                    tone = EditoraButtonTone.SECONDARY
+                    tone = EditoraButtonTone.SECONDARY,
+                    testTag = "dialog_export_cancel_button"
                 )
             }
         )
