@@ -149,6 +149,12 @@ data class AppState(
     val cachedRenderedMp4File: File? = null,
     val isFastDownloadSaving: Boolean = false,
 
+    // AdMob Rewarded Watermark & Clean Export Credits
+    val cleanExportCredits: Int = 0,
+    val isRewardedAdReady: Boolean = false,
+    val isRewardedAdLoading: Boolean = false,
+    val isLastExportWatermarked: Boolean = true,
+
     // Interactive One-Tap Circle Mask Touch-Up State
     val isMaskEditActive: Boolean = false,
     val maskPinMode: MaskPinMode = MaskPinMode.INCLUDE,
