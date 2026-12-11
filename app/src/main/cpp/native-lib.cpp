@@ -35,3 +35,45 @@ Java_com_vineyard_editoraPRO_app_security_NativeBridge_nativeGetContactEndpoint(
     std::string decoded = decodeXor(kData, sizeof(kData));
     return env->NewStringUTF(decoded.c_str());
 }
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_vineyard_editoraPRO_app_security_NativeBridge_nativeGetAdMobBannerUnitId(
+        JNIEnv* env,
+        jobject /* this */) {
+    // Encoded AdMob Banner Unit ID: "ca-app-pub-2223803405403727/2824007137"
+    static constexpr uint8_t kBannerData[] = {
+        0x5F, 0x1B, 0x78, 0xC8,
+        0x4C, 0x0A, 0x78, 0xD9,
+        0x49, 0x18, 0x78, 0x9B,
+        0x0E, 0x48, 0x66, 0x91,
+        0x0C, 0x49, 0x61, 0x99,
+        0x09, 0x4E, 0x65, 0x9A,
+        0x0B, 0x48, 0x62, 0x86,
+        0x0E, 0x42, 0x67, 0x9D,
+        0x0C, 0x4A, 0x62, 0x98,
+        0x0F, 0x4D
+    };
+    std::string decoded = decodeXor(kBannerData, sizeof(kBannerData));
+    return env->NewStringUTF(decoded.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_vineyard_editoraPRO_app_security_NativeBridge_nativeGetAdMobRewardedUnitId(
+        JNIEnv* env,
+        jobject /* this */) {
+    // Encoded AdMob Rewarded Unit ID: "ca-app-pub-2223803405403727/1409311129"
+    static constexpr uint8_t kRewardedData[] = {
+        0x5F, 0x1B, 0x78, 0xC8,
+        0x4C, 0x0A, 0x78, 0xD9,
+        0x49, 0x18, 0x78, 0x9B,
+        0x0E, 0x48, 0x66, 0x91,
+        0x0C, 0x49, 0x61, 0x99,
+        0x09, 0x4E, 0x65, 0x9A,
+        0x0B, 0x48, 0x62, 0x86,
+        0x0D, 0x4E, 0x65, 0x90,
+        0x0F, 0x4B, 0x64, 0x98,
+        0x0E, 0x43
+    };
+    std::string decoded = decodeXor(kRewardedData, sizeof(kRewardedData));
+    return env->NewStringUTF(decoded.c_str());
+}
