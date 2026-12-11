@@ -1,5 +1,6 @@
 package com.vineyard.editoraPRO.app.ui
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
@@ -19,6 +20,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vineyard.editoraPRO.app.EditoraApp
 import com.vineyard.editoraPRO.app.StudioServiceContainer
+import com.vineyard.editoraPRO.app.ads.RewardedAdManager
 import com.vineyard.editoraPRO.app.data.model.ApiKeyEntry
 import com.vineyard.editoraPRO.app.data.model.AppState
 import com.vineyard.editoraPRO.app.data.model.ClipAsset
@@ -49,6 +51,7 @@ import com.vineyard.editoraPRO.app.data.remote.ModelPricingCatalog
 import com.vineyard.editoraPRO.app.domain.engine.ExternalStudioScriptHelper
 import com.vineyard.editoraPRO.app.domain.export.BackgroundTaskKind
 import com.vineyard.editoraPRO.app.domain.export.PreviewProxyRenderer
+import com.vineyard.editoraPRO.app.domain.export.WatermarkOverlayHelper
 import com.vineyard.editoraPRO.app.domain.media.BeatDetector
 import com.vineyard.editoraPRO.app.domain.media.FrameExtractor
 import com.vineyard.editoraPRO.app.domain.media.FramePixelStats
@@ -65,6 +68,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -100,6 +104,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val geminiClient = app.geminiClient
     private val exportCoordinator = app.exportCoordinator
     private val qrRepo = app.qrScriptRepository
+    private val rewardedAdManager = RewardedAdManager(app)
     private val prettyJson = Json { prettyPrint = true; encodeDefaults = true; ignoreUnknownKeys = true }
 
     private val services = StudioServiceContainer(app) { msg -> appendLog(msg) }
@@ -129,6 +134,20 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         syncCustomModelsToSegmenter()
+        observeRewardedAdState()
+    }
+
+    private fun observeRewardedAdState() {
+        viewModelScope.launch {
+            rewardedAdManager.isAdReady.collectLatest { ready ->
+                _uiState.update { it.copy(isRewardedAdReady = ready) }
+            }
+        }
+        viewModelScope.launch {
+            rewardedAdManager.isAdLoading.collectLatest { loading ->
+                _uiState.update { it.copy(isRewardedAdLoading = loading) }
+            }
+        }
     }
 
     private fun createInitialState(): AppState {
@@ -140,6 +159,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val customVideoInfo = resolveSavedCustomModelInfo(CustomVisionModelType.VIDEO_TRACKING)
         val qrEnabled = prefs.isQrGenerationEnabled()
         val savedQrs = qrRepo.loadAll()
+        val cleanCredits = prefs.getCleanExportCredits()
         val base = AppState(
             apiProvider = provider,
             thinkingLevel = prefs.getThinkingLevel(),
@@ -160,7 +180,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             customPhotoModelInfo = customPhotoInfo,
             customVideoModelInfo = customVideoInfo,
             isQrGenerationEnabled = qrEnabled,
-            savedQrEntries = savedQrs
+            savedQrEntries = savedQrs,
+            cleanExportCredits = cleanCredits
         )
         return if (recoveredCrash != null) {
             base.copy(
@@ -209,6 +230,44 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         crashManager.clearCrashReport()
         _uiState.update { it.copy(persistedCrashReport = null) }
         showToast("Crash report cleared")
+    }
+
+    // ---- AdMob Rewarded Watermark Removal ----
+
+    fun preloadRewardedAd() {
+        rewardedAdManager.preloadAd()
+    }
+
+    fun watchAdForCleanExports(activity: Activity, autoStartExportMode: OutputMode? = null) {
+        val st = _uiState.value
+        if (st.isExporting || st.isBuildingPreviewProxy) {
+            showToast("Wait for current render/export to finish first.")
+            return
+        }
+        rewardedAdManager.showAd(
+            activity = activity,
+            onRewardEarned = { rewardAmount ->
+                val granted = if (rewardAmount > 0) rewardAmount else 3
+                val updatedTotal = (_uiState.value.cleanExportCredits + granted).coerceAtLeast(0)
+                prefs.setCleanExportCredits(updatedTotal)
+                _uiState.update { it.copy(cleanExportCredits = updatedTotal) }
+                appendLog("Rewarded Ad completed: +$granted clean export credit(s) (Total available: $updatedTotal).")
+
+                when (autoStartExportMode) {
+                    OutputMode.IMAGE -> startImageExport(withWatermark = false)
+                    OutputMode.VIDEO -> startVideoExport(withWatermark = false)
+                    null -> showToast("+$granted clean exports unlocked! ($updatedTotal credits left)")
+                }
+            },
+            onAdClosedWithoutReward = {
+                appendLog("Rewarded Ad closed early without completing reward.")
+                showToast("Watch the full ad to unlock 3 clean exports, or export free with watermark.")
+            },
+            onAdFailedToShow = { errMsg ->
+                appendLog("Rewarded Ad unavailable: $errMsg")
+                showToast("Ad is loading — please try again in a moment, or use Free Export with watermark.")
+            }
+        )
     }
 
     // ---- Navigation & Toast ----
@@ -3208,8 +3267,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun exportImage() {
+        val hasCredits = _uiState.value.cleanExportCredits > 0
+        startImageExport(withWatermark = !hasCredits)
+    }
+
+    fun startImageExport(withWatermark: Boolean) {
         val st = _uiState.value
         if (!st.isRenderReady || st.isExporting) return
+        if (!withWatermark && st.cleanExportCredits <= 0) {
+            showToast("Watch an ad first to unlock watermark-free exports.")
+            return
+        }
+
         stopPlayback()
         cancelPreviewProxyBuild()
         exportJob?.cancel()
@@ -3240,7 +3309,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             syncCrashCheckpoint("Stage 3: Image Export (${format.label})", inProgress = true, forceFlush = true)
             var renderCopy: Bitmap? = null
             try {
-                appendLog("Starting ${format.label} image export (${st.canvasWidth}x${st.canvasHeight}, pins=${pinsSnapshot.size})...")
+                appendLog("Starting ${format.label} image export (${st.canvasWidth}x${st.canvasHeight}, pins=${pinsSnapshot.size}, watermark=$withWatermark)...")
                 services.quickJsRunner.setActiveMaskPins(pinsSnapshot)
                 services.quickJsRunner.setCaptureRawMaskSnapshot(false)
 
@@ -3248,7 +3317,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 drawMutex.withLock {
                     val raw = services.quickJsRunner.renderFrame(st.canvasWidth, st.canvasHeight, 0f, st.totalDurationSec)
                     renderCopy = raw.copy(Bitmap.Config.ARGB_8888, false)
-                    previewCopy = raw.copy(Bitmap.Config.ARGB_8888, false)
+                    previewCopy = raw.copy(Bitmap.Config.ARGB_8888, withWatermark)
                 }
 
                 val encStatus = "Encoding ${format.label} (${st.canvasWidth}x${st.canvasHeight})..."
@@ -3263,8 +3332,21 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 val bmpToSave = renderCopy ?: throw IllegalStateException("Rendered image bitmap unavailable.")
                 val res = services.imageExporter.exportImage(
                     bitmap = bmpToSave,
-                    format = format
+                    format = format,
+                    includeWatermark = withWatermark
                 )
+
+                if (withWatermark) {
+                    WatermarkOverlayHelper.drawWatermarkOnBitmap(previewCopy, app)
+                }
+
+                val remainingCredits = if (!withWatermark) {
+                    val next = (_uiState.value.cleanExportCredits - 1).coerceAtLeast(0)
+                    prefs.setCleanExportCredits(next)
+                    next
+                } else {
+                    _uiState.value.cleanExportCredits
+                }
 
                 bakedPinIds = pinsSnapshot.map { it.id }
                 _uiState.update {
@@ -3278,12 +3360,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         previewFrame = previewCopy,
                         hasUnbakedMaskEdits = false,
                         currentTimeSec = 0f,
-                        step3Done = true
+                        step3Done = true,
+                        cleanExportCredits = remainingCredits,
+                        isLastExportWatermarked = withWatermark
                     )
                 }
                 exportCoordinator.completeTask("${format.label} image exported!")
-                appendLog("Image export finished (${format.label}): ${res.width}x${res.height}, ${"%.1f".format(res.sizeBytes / 1024.0)} KB")
-                showToast("${format.label} image exported! Ready to download or share.")
+                appendLog("Image export finished (${format.label}): ${res.width}x${res.height}, ${"%.1f".format(res.sizeBytes / 1024.0)} KB, watermark=$withWatermark, cleanCreditsLeft=$remainingCredits")
+                if (!withWatermark) {
+                    showToast("Clean ${format.label} exported! ($remainingCredits clean export${if (remainingCredits == 1) "" else "s"} left)")
+                } else {
+                    showToast("${format.label} exported with watermark! Watch an ad to remove watermark.")
+                }
             } catch (ce: CancellationException) {
                 _uiState.update {
                     it.copy(
@@ -3339,8 +3427,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun exportVideo() {
+        val hasCredits = _uiState.value.cleanExportCredits > 0
+        startVideoExport(withWatermark = !hasCredits)
+    }
+
+    fun startVideoExport(withWatermark: Boolean) {
         val st = _uiState.value
         if (!st.isRenderReady || st.isExporting) return
+        if (!withWatermark && st.cleanExportCredits <= 0) {
+            showToast("Watch an ad first to unlock watermark-free exports.")
+            return
+        }
+
         stopPlayback()
         cancelPreviewProxyBuild()
         exportJob?.cancel()
@@ -3371,7 +3469,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             syncCrashCheckpoint("Stage 3: Hardware MP4 Export", inProgress = true, forceFlush = true)
             try {
                 val activeAudio = getActiveAudioBuffer()
-                appendLog("Starting deterministic hardware MP4 export (${st.canvasWidth}x${st.canvasHeight} @ ${st.exportFps}fps, audio=${activeAudio != null}, pins=${pinsSnapshot.size})...")
+                appendLog("Starting deterministic hardware MP4 export (${st.canvasWidth}x${st.canvasHeight} @ ${st.exportFps}fps, audio=${activeAudio != null}, pins=${pinsSnapshot.size}, watermark=$withWatermark)...")
                 services.quickJsRunner.setActiveMaskPins(pinsSnapshot)
                 services.quickJsRunner.setCaptureRawMaskSnapshot(false)
                 val res = services.videoExporter.exportVideo(
@@ -3380,6 +3478,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     fps = st.exportFps,
                     durationSec = st.totalDurationSec,
                     audioBuffer = activeAudio,
+                    includeWatermark = withWatermark,
                     renderFrameAt = { t ->
                         drawMutex.withLock {
                             services.quickJsRunner.renderFrame(st.canvasWidth, st.canvasHeight, t, st.totalDurationSec)
@@ -3405,6 +3504,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     }
                 )
+
+                val remainingCredits = if (!withWatermark) {
+                    val next = (_uiState.value.cleanExportCredits - 1).coerceAtLeast(0)
+                    prefs.setCleanExportCredits(next)
+                    next
+                } else {
+                    _uiState.value.cleanExportCredits
+                }
+
                 bakedPinIds = pinsSnapshot.map { it.id }
                 _uiState.update {
                     it.copy(
@@ -3418,12 +3526,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         currentTimeSec = 0f,
                         exportFrameText = "Complete ($expectedTotalFrames / $expectedTotalFrames)",
                         exportEtaText = "0s left",
-                        step3Done = true
+                        step3Done = true,
+                        cleanExportCredits = remainingCredits,
+                        isLastExportWatermarked = withWatermark
                     )
                 }
                 exportCoordinator.completeTask("MP4 video exported!")
-                appendLog("Hardware MP4 export finished: ${"%.1f".format(res.durationSec)}s, ${"%.2f".format(res.sizeBytes / (1024.0 * 1024.0))} MB")
-                showToast("Video exported! Ready for smooth playback & instant download.")
+                appendLog("Hardware MP4 export finished: ${"%.1f".format(res.durationSec)}s, ${"%.2f".format(res.sizeBytes / (1024.0 * 1024.0))} MB, watermark=$withWatermark, cleanCreditsLeft=$remainingCredits")
+                if (!withWatermark) {
+                    showToast("Clean MP4 exported! ($remainingCredits clean export${if (remainingCredits == 1) "" else "s"} left)")
+                } else {
+                    showToast("Video exported with watermark! Watch an ad to remove watermark.")
+                }
             } catch (ce: CancellationException) {
                 _uiState.update {
                     it.copy(
@@ -3743,4 +3857,3 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 }
-
